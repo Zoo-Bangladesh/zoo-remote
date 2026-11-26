@@ -1,0 +1,32 @@
+name: Zoo Remote server check
+
+# Runs zoo/server/verify.py from a GitHub-hosted runner, i.e. from a network other than the
+# server's own: ID server over UDP and TCP, key enforcement, NAT test port, relay pairing and relay
+# key enforcement. Nothing is stored on the server.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Server to check (zoo/build/<environment>.env)"
+        type: choice
+        default: production
+        options: [production]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: zoo
+      - name: Protocol checks against the server
+        run: |
+          set -a; . "zoo/build/${{ inputs.environment }}.env"; set +a
+          echo "Runner public address: $(curl -s --max-time 5 https://api.ipify.org || echo unknown)"
+          python3 -I zoo/server/verify.py "$ZOO_REMOTE_SERVER" "$ZOO_REMOTE_KEY"

@@ -1118,12 +1118,13 @@ class _CmControlPanel extends StatelessWidget {
                 ),
               ),
             Expanded(
+              // Zoo Remote: "Reject" (upstream "Cancel") refuses the request; nothing was shared.
               child: buildButton(
                 context,
                 color: Colors.transparent,
                 border: Border.all(color: Colors.grey),
                 onClick: handleDisconnect,
-                text: 'Cancel',
+                text: 'Reject',
                 textColor: null,
               ),
             ),

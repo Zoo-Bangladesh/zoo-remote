@@ -55,24 +55,243 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
   final GlobalKey _childKey = GlobalKey();
 
+  // Zoo Remote V1: one home screen with two actions, Get Support and Give Support.
+  // (The upstream two-pane layout, buildLeftPane/buildRightPane, is kept below but not shown.)
+  final _giveSupportId = TextEditingController();
+  static const _zooEmerald = Color(0xFF168568);
+  static const _zooSourceUrl = 'https://github.com/Zoo-Bangladesh/zoo-remote';
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final isIncomingOnly = bind.isIncomingOnly();
-    return _buildBlock(
-        child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        buildLeftPane(context),
-        if (!isIncomingOnly) const VerticalDivider(width: 1),
-        if (!isIncomingOnly) Expanded(child: buildRightPane(context)),
-      ],
-    ));
+    return _buildBlock(child: _buildZooRemoteHome(context));
   }
 
   Widget _buildBlock({required Widget child}) {
     return buildRemoteBlock(
         block: _block, mask: true, use: canBeBlocked, child: child);
+  }
+
+  Widget _buildZooRemoteHome(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.color?.withOpacity(0.7);
+    return ChangeNotifierProvider.value(
+      value: gFFI.serverModel,
+      child: Container(
+        color: theme.scaffoldBackgroundColor,
+        child: SingleChildScrollView(
+          controller: _leftPaneScrollController,
+          padding: const EdgeInsets.fromLTRB(24, 18, 24, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  loadIcon(36),
+                  const SizedBox(width: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Zoo Remote',
+                          style: const TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.w700)),
+                      Text(translate('by Zoo Bangladesh'),
+                          style: TextStyle(fontSize: 12, color: muted)),
+                    ],
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: translate('Settings'),
+                    icon: const Icon(Icons.settings_outlined),
+                    onPressed: DesktopTabPage.onAddSetting,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              LayoutBuilder(builder: (context, constraints) {
+                final getSupport = _buildGetSupportCard(context);
+                final giveSupport = _buildGiveSupportCard(context);
+                if (constraints.maxWidth < 620) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [getSupport, const SizedBox(height: 14), giveSupport],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: getSupport),
+                    const SizedBox(width: 14),
+                    Expanded(child: giveSupport),
+                  ],
+                );
+              }),
+              // macOS screen-recording / accessibility / input-monitoring prompts and other notices.
+              Obx(() => buildHelpCards(stateGlobal.updateUrl.value)),
+              const SizedBox(height: 14),
+              Center(
+                child: InkWell(
+                  onTap: () => launchUrl(Uri.parse(_zooSourceUrl)),
+                  child: Text(
+                    translate(
+                        'Open source, built on RustDesk (AGPL-3.0). View the source code.'),
+                    style: TextStyle(fontSize: 12, color: muted),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildZooCard(BuildContext context,
+      {required IconData icon,
+      required String title,
+      required String text,
+      required Widget child}) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: theme.cardColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: theme.dividerColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: _zooEmerald.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: _zooEmerald, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(title,
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.w700)),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          Text(text,
+              style: TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: theme.textTheme.bodySmall?.color?.withOpacity(0.8))),
+          const SizedBox(height: 14),
+          child,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGetSupportCard(BuildContext context) {
+    return _buildZooCard(
+      context,
+      icon: Icons.support_agent_rounded,
+      title: translate('Get Support'),
+      text: translate(
+          'Share this ID with the person helping you. They cannot see or control this computer until you click Accept, and you can disconnect at any time.'),
+      child: Consumer<ServerModel>(
+        builder: (context, model, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(translate('Your Device ID'),
+                style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.color
+                        ?.withOpacity(0.7))),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: model.serverId,
+                    readOnly: true,
+                    decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(vertical: 8)),
+                    style: const TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1.2),
+                  ).workaroundFreezeLinuxMint(),
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: _zooEmerald,
+                      foregroundColor: Colors.white),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: model.serverId.text));
+                    showToast(translate('Copied'));
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: Text(translate('Copy')),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            // "Ready" when this computer is registered with the Zoo Remote server.
+            OnlineStatusWidget(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGiveSupportCard(BuildContext context) {
+    void start() {
+      final id = _giveSupportId.text.replaceAll(RegExp(r'\s'), '');
+      if (id.isEmpty) {
+        showToast(translate('Enter the Device ID first'));
+        return;
+      }
+      // The other person sees an Accept / Reject window; nothing is shared until they accept.
+      connect(context, id);
+    }
+
+    return _buildZooCard(
+      context,
+      icon: Icons.connected_tv_rounded,
+      title: translate('Give Support'),
+      text: translate(
+          'Enter the Device ID of the person you are helping. They must accept your request before you can see or control their screen.'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _giveSupportId,
+            onSubmitted: (_) => start(),
+            decoration: InputDecoration(
+              labelText: translate('Their Device ID'),
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
+            style: const TextStyle(fontSize: 18, letterSpacing: 1),
+          ).workaroundFreezeLinuxMint(),
+          const SizedBox(height: 12),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: _zooEmerald,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14)),
+            onPressed: start,
+            icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+            label: Text(translate('Request access')),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget buildLeftPane(BuildContext context) {
@@ -872,6 +1091,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
   @override
   void dispose() {
+    _giveSupportId.dispose();
     _uniLinksSubscription?.cancel();
     Get.delete<RxBool>(tag: 'stop-service');
     _updateTimer?.cancel();

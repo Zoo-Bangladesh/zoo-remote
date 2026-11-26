@@ -1,6 +1,5 @@
 use super::{validate_install_app_name, CursorData, ResultType};
 use crate::{
-    common::PORTABLE_APPNAME_RUNTIME_ENV_KEY,
     custom_server::*,
     ipc,
     privacy_mode::win_topmost_window::{self, WIN_TOPMOST_INJECTED_PROCESS_EXE},
@@ -2172,12 +2171,11 @@ pub fn prepare_custom_client_update() -> ResultType<bool> {
 }
 
 pub fn get_license_from_exe_name() -> ResultType<CustomServer> {
-    let mut exe = std::env::current_exe()?.to_str().unwrap_or("").to_owned();
-    // if defined portable appname entry, replace original executable name with it.
-    if let Ok(portable_exe) = std::env::var(PORTABLE_APPNAME_RUNTIME_ENV_KEY) {
-        exe = portable_exe;
-    }
-    get_custom_server_from_string(&exe)
+    // Zoo Remote: the server, key and API address are fixed at build time (src/zoo_remote.rs).
+    // Upstream reads them from the executable's file name (e.g. "...host=x,key=y.exe"), which
+    // outranks every setting in get_rendezvous_server(), get_key() and the API server; a renamed
+    // Zoo Remote must keep its own server and key, so the file name is never read.
+    bail!("Zoo Remote does not take its server from the executable name")
 }
 
 // We can't directly use `RegKey::set_value` to update the registry value, because it will fail with `ERROR_ACCESS_DENIED`

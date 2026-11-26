@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Zoo Remote server (RustDesk Server OSS: hbbs + hbbr). Run as root on the server host.
+#
+#   zr-server up     [env]  pull the pinned image; start hbbs, wait for its key pair, then start hbbr
+#   zr-server status [env]  containers, published ports, public key
+#   zr-server key    [env]  print the PUBLIC key that clients are built with
+#   zr-server verify [env]  protocol checks against ZR_HOST (verify.py), from this host
+#   zr-server logs   [env]  recent logs of both servers
+#   zr-server down   [env]  stop and remove the containers; the key volume is kept
+#
+# env = production (default) or the name of another <env>.env next to this script (e.g. staging,
+# on its own host). The private key (id_ed25519) stays in the volume and is never printed.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+CMD=${1:-status}
+ENVNAME=${2:-production}
+ENVFILE=$HERE/$ENVNAME.env
+[ -f "$ENVFILE" ] || { echo "zr-server: $ENVFILE not found" >&2; exit 2; }
+# shellcheck disable=SC1090
+set -a; . "$ENVFILE"; set +a
+dc() { docker compose -f "$HERE/compose.yaml" --env-file "$ENVFILE" "$@"; }
+# The image has no shell tools (no cat), so the key is read from the volume on the host.
+volume_dir() { docker volume inspect zoo-remote-server-data --format '{{.Mountpoint}}' 2>/dev/null; }
+pubkey() { local d; d=$(volume_dir) && [ -s "$d/id_ed25519.pub" ] && cat "$d/id_ed25519.pub"; }
+
+case "$CMD" in
+  up)
+    dc pull -q
+    dc up -d hbbs
+    for _ in $(seq 1 30); do [ -n "$(pubkey)" ] && break; sleep 1; done
+    [ -n "$(pubkey)" ] || { echo "zr-server: hbbs did not create its key pair; see: zr-server logs" >&2; exit 1; }
+    chmod 600 "$(volume_dir)/id_ed25519"            # the private key: root only
+    dc up -d hbbr
+    sleep 2
+    relay_key=$(docker logs zoo-remote-hbbr 2>&1 | sed -n 's/.*Key: \([A-Za-z0-9+/=]*\).*/\1/p' | tail -1)
+    [ "$relay_key" = "$(pubkey)" ] || { echo "zr-server: hbbr key ($relay_key) differs from hbbs key" >&2; exit 1; }
+    echo "zr-server: up on $ZR_HOST; both servers use public key $(pubkey)"
+    ;;
+  status)
+    dc ps
+    echo "public key: $(pubkey || echo '(no key yet: run up)')"
+    ;;
+  key)
+    pubkey || { echo "zr-server: no key yet; run: zr-server up" >&2; exit 1; }
+    echo
+    ;;
+  verify)
+    python3 -I "$HERE/verify.py" "$ZR_HOST" "$(pubkey)"
+    ;;
+  logs)
+    dc logs --tail 40
+    ;;
+  down)
+    dc down
+    echo "zr-server: stopped; the key volume zoo-remote-server-data is kept"
+    ;;
+  *)
+    sed -n '2,12p' "$0"; exit 2 ;;
+esac

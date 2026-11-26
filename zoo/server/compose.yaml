@@ -1,0 +1,51 @@
+# Zoo Remote server: RustDesk Server OSS, pinned (hbbs = ID/rendezvous server, hbbr = relay).
+# Manage it with ./zr-server (it starts hbbs first so the key pair is created exactly once).
+#
+# Published ports (V1 needs only these four):
+#   21115/tcp  hbbs  NAT type test
+#   21116/tcp  hbbs  ID registration, connection requests (TCP)
+#   21116/udp  hbbs  ID registration, heartbeat, hole punching (UDP)
+#   21117/tcp  hbbr  relay, when a direct connection is not possible
+# Not published: 21118/21119 (web-client WebSockets; browser access is outside V1).
+#
+# Both servers only serve clients that carry this server's public key ("-k _"): hbbs answers a
+# connection request with a wrong key with LICENSE_MISMATCH, and hbbr drops it. The key pair lives in
+# the volume below; the private key (id_ed25519) never leaves it. Back the volume up: every client is
+# built with its public key, so losing it means rebuilding and redistributing every client.
+name: zoo-remote-server
+
+x-server: &server
+  image: rustdesk/rustdesk-server:1.1.16@sha256:8ecdab65deb7c84652a626380e31d11a8f1fbafd97916d57f95c20628f943c00
+  restart: unless-stopped
+  working_dir: /root
+  volumes:
+    - data:/root
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  hbbs:
+    <<: *server
+    container_name: zoo-remote-hbbs
+    # -r: the relay address handed to clients; -k _: only clients with this server's key.
+    command: ["hbbs", "-r", "${ZR_HOST:?set ZR_HOST in the env file}:21117", "-k", "_"]
+    ports:
+      - "21115:21115/tcp"
+      - "21116:21116/tcp"
+      - "21116:21116/udp"
+    mem_limit: 256m
+
+  hbbr:
+    <<: *server
+    container_name: zoo-remote-hbbr
+    command: ["hbbr", "-k", "_"]
+    ports:
+      - "21117:21117/tcp"
+    mem_limit: 384m
+
+volumes:
+  data:
+    name: zoo-remote-server-data

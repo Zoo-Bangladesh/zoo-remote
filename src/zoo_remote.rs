@@ -1,0 +1,102 @@
+//! Zoo Remote V1: the build's own configuration, applied in every process (UI, --server, --cm,
+//! --service) by `crate::common::load_custom_client()`.
+//!
+//! It uses RustDesk's custom-client settings, which upstream reads from a `custom.txt` signed with
+//! RustDesk's key. Zoo Remote compiles its configuration in instead and ignores `custom.txt`, so the
+//! server and the attended-support policy below cannot be swapped by a file next to the app.
+//!
+//! Server and public key are set at build time (`ZOO_REMOTE_SERVER`, `ZOO_REMOTE_KEY`; see
+//! `zoo/build/<environment>.env`), so staging and production builds can use separate servers.
+//! Without them the build targets the production server.
+
+use serde_json::{json, Map, Value};
+
+/// The app name everywhere RustDesk uses its own (windows, tray, config and service names).
+pub const APP_NAME: &str = "Zoo Remote";
+
+/// ID/relay server host (both run there: hbbs on 21115/21116, hbbr on 21117).
+pub const SERVER: &str = match option_env!("ZOO_REMOTE_SERVER") {
+    Some(s) if !s.is_empty() => s,
+    _ => "remote.zoobd.com",
+};
+
+/// The server's public key (`zoo/server/zr-server key`). The server refuses clients without it.
+pub const KEY: &str = match option_env!("ZOO_REMOTE_KEY") {
+    Some(s) if !s.is_empty() => s,
+    _ => "OTLZe3sDrJzlWyCIaA1KrX9a2inOmymr7IxFMDYG+9Y=",
+};
+
+/// Settings that are fixed in this build (RustDesk "override settings": the app reads these before
+/// anything a user, the command line or a remote peer sets, and the UI shows them as locked).
+fn override_settings() -> Map<String, Value> {
+    let fixed = [
+        // Server: always the Zoo Remote server, with its key.
+        ("custom-rendezvous-server", SERVER),
+        ("relay-server", SERVER),
+        ("key", KEY),
+        // Attended support only (V1): every session is accepted by a click on this computer.
+        // In "click" mode the host never checks a password (src/server/connection.rs), so
+        // permanent passwords, recent-session shortcuts and logon-screen passwords cannot open a
+        // session without that click.
+        ("approve-mode", "click"),
+        ("verification-method", "use-temporary-password"),
+        ("allow-only-conn-window-open", "Y"),
+        // Paths outside the attended V1 scope.
+        ("direct-server", "N"),
+        ("enable-lan-discovery", "N"),
+        ("allow-remote-config-modification", "N"),
+        ("enable-remote-restart", "N"),
+        ("enable-tunnel", "N"),
+        ("enable-terminal", "N"),
+        ("enable-trusted-devices", "N"),
+        ("allow-websocket", "N"),
+        // No RustDesk update checks: they would offer RustDesk's own builds.
+        ("enable-check-update", "N"),
+        ("allow-auto-update", "N"),
+        // Built-in UI settings.
+        ("disable-change-permanent-password", "Y"),
+        ("allow-logon-screen-password", "N"),
+        ("allow-deep-link-password", "N"),
+        ("allow-deep-link-server-settings", "N"),
+        ("hide-security-settings", "Y"),
+        ("hide-server-settings", "Y"),
+        ("hide-websocket-settings", "Y"),
+    ];
+    fixed
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), Value::String(v.to_owned())))
+        .collect()
+}
+
+/// The configuration in the format of RustDesk's custom-client file. Top-level keys other than
+/// app-name / default-settings / override-settings become "hard" settings.
+pub fn config() -> Value {
+    json!({
+        "app-name": APP_NAME,
+        "override-settings": Value::Object(override_settings()),
+        // No installation (so no background service that would start without the user), no
+        // account login and no address book: V1 is attended support between two open apps.
+        "disable-installation": "Y",
+        "disable-account": "Y",
+        "disable-ab": "Y",
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_fixes_server_and_attended_policy() {
+        let c = config();
+        let o = c["override-settings"].as_object().unwrap();
+        assert_eq!(c["app-name"], APP_NAME);
+        assert_eq!(o["custom-rendezvous-server"], SERVER);
+        assert_eq!(o["relay-server"], SERVER);
+        assert_eq!(o["key"], KEY);
+        assert_eq!(o["approve-mode"], "click");
+        assert_eq!(o["verification-method"], "use-temporary-password");
+        assert_eq!(o["allow-logon-screen-password"], "N");
+        assert_eq!(c["disable-installation"], "Y");
+    }
+}
