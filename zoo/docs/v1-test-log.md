@@ -12,17 +12,17 @@ row.
 | S1 | Containers up, only 21115/tcp, 21116/tcp+udp, 21117/tcp published | Zoo VPS | PASS 2026-11-26 | `zr-server status`; `ss -ltnup` |
 | S2 | hbbs and hbbr share one key pair; private key `600`, never printed | Zoo VPS | PASS 2026-11-26 | both logs `Key: OTLZe3sD…+9Y=`; derived public key = `.pub` |
 | S3 | `verify.py`: UDP registration, key accepted, wrong key → LICENSE_MISMATCH, NAT test, relay pairing, relay wrong key dropped | Zoo VPS (to its public address) | PASS 6/6 2026-11-26 | `zr-server verify` |
-| S4 | The same six checks from another network | GitHub runner | see the *Zoo Remote server check* workflow run | workflow log |
+| S4 | The same six checks from another network | GitHub runner 172.208.109.38 | PASS 6/6 2026-11-26 | [run 45869144553](https://github.com/Zoo-Bangladesh/zoo-remote/actions/runs/45869144553) |
 | S5 | Key volume in nightly backups | Zoo VPS | PASS 2026-11-26 | `volume:zoo-remote-server-data` resolved by `zoo-backup` |
 
 ## Builds
 
 | # | Check | Result | Evidence |
 |---|---|---|---|
-| B1 | Windows x86_64 build | see the *Zoo Remote build* workflow run | artifact `ZooRemote-<version>-windows-x86_64.exe` + SHA-256 |
-| B2 | macOS x86_64 build | see the workflow run | artifact `…-macos-x86_64.dmg` + SHA-256 |
-| B3 | macOS aarch64 build | see the workflow run | artifact `…-macos-aarch64.dmg` + SHA-256 |
-| B4 | Signing | NOT SIGNED: no certificates (see client.md) | — |
+| B1 | Windows x86_64 build | PASS 2026-11-26 (windows-2022, 39 min) | [run 45879636677](https://github.com/Zoo-Bangladesh/zoo-remote/actions/runs/45879636677); `ZooRemote-1.0.0-pilot.1-windows-x86_64.exe` sha256 `7b5fdb2e…a132`; version resource "Zoo Remote" / "Zoo Bangladesh" |
+| B2 | macOS x86_64 build | PASS 2026-11-26 (macos-15-intel, 47 min) | `…-macos-x86_64.dmg` sha256 `ac7f6bbe…17f0`; codesign "valid on disk", bundle id `com.zoobd.remote` |
+| B3 | macOS aarch64 build | PASS 2026-11-26 (macos-15, 25 min; two earlier attempts got no runner) | `…-macos-aarch64.dmg` sha256 `70e647cc…bd72`; codesign "valid on disk", bundle id `com.zoobd.remote` |
+| B4 | Signing | NOT SIGNED: no certificates (Windows unsigned; macOS ad-hoc, not notarized; see client.md) | published as pre-release [v1.0.0-pilot.1](https://github.com/Zoo-Bangladesh/zoo-remote/releases/tag/v1.0.0-pilot.1); anonymous download + `sha256sum -c` OK |
 | B5 | Installation on Windows (runs without install; SmartScreen "Run anyway") | **PENDING** (needs a Windows PC) | |
 | B6 | Installation on macOS (drag to Applications; "Open Anyway"; permission cards) | **PENDING** (needs a Mac) | |
 

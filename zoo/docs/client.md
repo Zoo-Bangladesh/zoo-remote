@@ -7,7 +7,12 @@ Builds run on GitHub-hosted runners: this repository is public, so they cost not
 
 - **environment:** which `zoo/build/<environment>.env` (server host + public key) is compiled in.
 - **version:** used in file names and the pre-release tag `v<version>` (for example `1.0.0-pilot.1`).
-- **publish:** create a GitHub pre-release with the files and `SHA256SUMS`.
+- **publish:** create a GitHub pre-release with the files and `SHA256SUMS`. If `v<version>` already
+  exists, the files are added to it (checksums merged, and a note names the commit and run). Files
+  are published even if another platform failed.
+- **windows / macos_intel / macos_arm64:** which platforms to build (all by default).
+- **macos_arm64_runner:** GitHub sometimes has no Apple silicon runner free ("job was not acquired
+  … capacity constraints"). Retry later, or choose `macos-14` / `macos-latest`.
 
 The workflow (`.github/workflows/zoo-build.yml`) generates the Flutter↔Rust bridge, analyzes the
 changed Dart files, then builds in parallel:
