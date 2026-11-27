@@ -134,7 +134,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                   onTap: () => launchUrl(Uri.parse(_zooSourceUrl)),
                   child: Text(
                     translate(
-                        'Open source, built on RustDesk (AGPL-3.0). View the source code.'),
+                        'Built on RustDesk (GNU AGPL-3.0). View the source code.'),
                     style: TextStyle(fontSize: 12, color: muted),
                   ),
                 ),

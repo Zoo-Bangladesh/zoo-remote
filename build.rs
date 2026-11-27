@@ -90,8 +90,22 @@ fn install_android_deps() {
     println!("cargo:rustc-link-lib=OpenSLES");
 }
 
+/// Zoo Remote: the version shown in the app, as one compile-time string ("1.0.0 (RustDesk 1.5.3)"),
+/// so a release can be checked for it. ZOO_REMOTE_VERSION is set by the release workflow.
+fn zoo_remote_version() {
+    println!("cargo:rerun-if-env-changed=ZOO_REMOTE_VERSION");
+    let v = std::env::var("ZOO_REMOTE_VERSION").unwrap_or_default();
+    let v = if v.is_empty() { "0.0.0-dev".to_owned() } else { v };
+    println!(
+        "cargo:rustc-env=ZOO_REMOTE_DISPLAY_VERSION={} (RustDesk {})",
+        v,
+        std::env::var("CARGO_PKG_VERSION").unwrap()
+    );
+}
+
 fn main() {
     hbb_common::gen_version();
+    zoo_remote_version();
     install_android_deps();
     #[cfg(all(windows, feature = "inline"))]
     build_manifest();

@@ -26,7 +26,10 @@ jobs:
           persist-credentials: false
           sparse-checkout: zoo
       - name: Protocol checks against the server
+        env:
+          ZOO_REMOTE_KEY: ${{ secrets.ZOO_REMOTE_KEY }}   # the key the release builds use
         run: |
           set -a; . "zoo/build/${{ inputs.environment }}.env"; set +a
+          [ -n "$ZOO_REMOTE_KEY" ] || { echo "::error::secret ZOO_REMOTE_KEY missing"; exit 1; }
           echo "Runner public address: $(curl -s --max-time 5 https://api.ipify.org || echo unknown)"
           python3 -I zoo/server/verify.py "$ZOO_REMOTE_SERVER" "$ZOO_REMOTE_KEY"

@@ -1,11 +1,18 @@
 name: Zoo Remote build (Windows, macOS)
 
-# Unsigned test builds of Zoo Remote for Windows x64 and macOS (Intel and Apple silicon).
+# Unsigned builds of Zoo Remote for Windows x64 and macOS (Intel and Apple silicon).
 # Toolchains and build steps follow upstream .github/workflows/flutter-build.yml (RustDesk 1.5.3);
 # Zoo Remote leaves out code signing, the MSI installer (V1 runs without installation), the
 # virtual-display and printer drivers, and every other platform.
-# The server and its public key come from zoo/build/<environment>.env and are compiled into the
-# client (ZOO_REMOTE_SERVER / ZOO_REMOTE_KEY -> src/zoo_remote.rs).
+#
+# Zoo Remote is for Zoo Bangladesh team members. The source is public (GNU AGPL-3.0), the
+# installers are not:
+# - The server host comes from zoo/build/<environment>.env; the server key from the secret
+#   ZOO_REMOTE_KEY (never in the repository, never printed). Both are compiled into the client.
+# - Installers are uploaded only encrypted (zoo/build/seal.sh, secret ZOO_ARTIFACT_KEY), because any
+#   signed-in GitHub user can download a public repository's artifacts. Nothing is published here:
+#   the server pulls a run's sealed files into the protected download channel (zoo/download).
+# - The launch jobs unseal the uploaded files, check their checksums, then install and start them.
 
 on:
   workflow_dispatch:
@@ -16,13 +23,9 @@ on:
         default: production
         options: [production]
       version:
-        description: "Zoo Remote version for file names and the pre-release tag (v<version>)"
+        description: "Zoo Remote version: file names and the version shown in the app"
         type: string
-        default: "1.0.0-pilot.1"
-      publish:
-        description: "Publish the builds as a GitHub pre-release (files are added if v<version> exists)"
-        type: boolean
-        default: false
+        default: "1.0.0"
       windows:
         description: "Build Windows x86_64"
         type: boolean
@@ -63,7 +66,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       server: ${{ steps.env.outputs.server }}
-      key: ${{ steps.env.outputs.key }}
       macos: ${{ steps.targets.outputs.macos }}
       macos_matrix: ${{ steps.targets.outputs.matrix }}
     steps:
@@ -75,11 +77,17 @@ jobs:
         name: Read zoo/build/${{ inputs.environment }}.env
         run: |
           set -a; . "zoo/build/${{ inputs.environment }}.env"; set +a
-          [ -n "$ZOO_REMOTE_SERVER" ] && [ -n "$ZOO_REMOTE_KEY" ] || { echo "::error::server or key missing"; exit 1; }
+          [ -n "$ZOO_REMOTE_SERVER" ] || { echo "::error::server missing"; exit 1; }
           [[ "$ZOO_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::bad version $ZOO_VERSION"; exit 1; }
           echo "server=$ZOO_REMOTE_SERVER" >> "$GITHUB_OUTPUT"
-          echo "key=$ZOO_REMOTE_KEY" >> "$GITHUB_OUTPUT"
-          echo "Building Zoo Remote $ZOO_VERSION for $ZOO_REMOTE_SERVER (key $ZOO_REMOTE_KEY)"
+          echo "Building Zoo Remote $ZOO_VERSION for $ZOO_REMOTE_SERVER"
+      - name: Check the secrets (values are never printed)
+        env:
+          ZOO_REMOTE_KEY: ${{ secrets.ZOO_REMOTE_KEY }}
+          ZOO_ARTIFACT_KEY: ${{ secrets.ZOO_ARTIFACT_KEY }}
+        run: |
+          [[ "$ZOO_REMOTE_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]] || { echo "::error::secret ZOO_REMOTE_KEY missing or not a server key"; exit 1; }
+          [ ${#ZOO_ARTIFACT_KEY} -ge 32 ] || { echo "::error::secret ZOO_ARTIFACT_KEY missing or too short"; exit 1; }
       - id: targets
         name: macOS targets
         run: |
@@ -117,7 +125,7 @@ jobs:
         working-directory: flutter
         run: |
           flutter pub get
-          dart analyze --no-fatal-warnings lib/desktop/pages/desktop_home_page.dart lib/desktop/pages/server_page.dart lib/common.dart
+          dart analyze --no-fatal-warnings lib/desktop/pages/desktop_home_page.dart lib/desktop/pages/server_page.dart lib/desktop/pages/desktop_setting_page.dart lib/common.dart
 
   build-windows:
     name: windows x86_64
@@ -126,7 +134,8 @@ jobs:
     runs-on: windows-2022
     env:
       ZOO_REMOTE_SERVER: ${{ needs.config.outputs.server }}
-      ZOO_REMOTE_KEY: ${{ needs.config.outputs.key }}
+      ZOO_REMOTE_KEY: ${{ secrets.ZOO_REMOTE_KEY }}
+      ZOO_REMOTE_VERSION: ${{ inputs.version }}
     steps:
       - name: Export GitHub Actions cache environment variables
         uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
@@ -201,6 +210,10 @@ jobs:
             exit 1
           fi
 
+      - name: Set the OS-visible version (file properties) to the Zoo Remote version
+        shell: bash
+        run: bash zoo/build/set-app-version.sh
+
       - name: Build Zoo Remote
         run: |
           python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
@@ -222,12 +235,17 @@ jobs:
           popd
           mkdir -p ./out
           mv ./target/release/rustdesk-portable-packer.exe "./out/ZooRemote-${ZOO_VERSION}-windows-x86_64.exe"
-          sha256sum ./out/*
+
+      - name: Seal the installer (encrypted upload only)
+        shell: bash
+        env:
+          ZOO_ARTIFACT_KEY: ${{ secrets.ZOO_ARTIFACT_KEY }}
+        run: bash zoo/build/seal.sh out
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: zoo-remote-windows-x86_64
-          path: ./out/
+          name: zoo-remote-windows-x86_64-sealed
+          path: ./out/sealed/
           if-no-files-found: error
 
   build-macos:
@@ -237,7 +255,8 @@ jobs:
     runs-on: ${{ matrix.job.os }}
     env:
       ZOO_REMOTE_SERVER: ${{ needs.config.outputs.server }}
-      ZOO_REMOTE_KEY: ${{ needs.config.outputs.key }}
+      ZOO_REMOTE_KEY: ${{ secrets.ZOO_REMOTE_KEY }}
+      ZOO_REMOTE_VERSION: ${{ inputs.version }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.config.outputs.macos_matrix) }}
@@ -336,6 +355,7 @@ jobs:
             sed -i -e "s/MACOSX_DEPLOYMENT_TARGET = [0-9]*.[0-9]*;/MACOSX_DEPLOYMENT_TARGET = ${MIN_MACOS_VERSION};/" flutter/macos/Runner.xcodeproj/project.pbxproj
             echo "MACOSX_DEPLOYMENT_TARGET=${MIN_MACOS_VERSION}" >> "$GITHUB_ENV"
           fi
+          bash zoo/build/set-app-version.sh
           ./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }}
 
       - name: Seal the app with an ad-hoc signature and make the disk image
@@ -353,59 +373,124 @@ jobs:
           mkdir -p out
           create-dmg --volname "Zoo Remote" --icon "Zoo Remote.app" 200 190 --hide-extension "Zoo Remote.app" \
             --window-size 800 400 --app-drop-link 600 185 "out/ZooRemote-${ZOO_VERSION}-macos-${{ matrix.job.arch }}.dmg" "$APP"
-          shasum -a 256 out/*
+
+      - name: Seal the disk image (encrypted upload only)
+        env:
+          ZOO_ARTIFACT_KEY: ${{ secrets.ZOO_ARTIFACT_KEY }}
+        run: bash zoo/build/seal.sh out
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: zoo-remote-macos-${{ matrix.job.arch }}
-          path: ./out/
+          name: zoo-remote-macos-${{ matrix.job.arch }}-sealed
+          path: ./out/sealed/
           if-no-files-found: error
 
-  publish:
-    # Publishes every file that built, even if another platform failed (e.g. no runner capacity).
-    if: ${{ always() && inputs.publish && needs.config.result == 'success' }}
-    needs: [config, build-windows, build-macos]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      SERVER: ${{ needs.config.outputs.server }}
-      KEY: ${{ needs.config.outputs.key }}
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  # Launch tests on the files exactly as uploaded: unseal, check the checksum, install, start, and
+  # check that the app is still running and shows the release version. They run on other networks
+  # than the server, and the server logs each client that registers.
+  launch-windows:
+    name: launch windows x86_64
+    if: ${{ inputs.windows }}
+    needs: [build-windows]
+    runs-on: windows-2022
+    timeout-minutes: 15
     steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: zoo
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: zoo-remote-*
-          path: ./dist
-          merge-multiple: true
-      - name: Create the pre-release, or add these files to it
+          name: zoo-remote-windows-x86_64-sealed
+          path: ./sealed
+      - name: Unseal and check the checksum
+        shell: bash
+        env:
+          ZOO_ARTIFACT_KEY: ${{ secrets.ZOO_ARTIFACT_KEY }}
+        run: bash zoo/build/unseal.sh sealed dist
+      - name: Start Zoo Remote and check it keeps running
+        shell: pwsh
         run: |
-          ls dist/ZooRemote-* >/dev/null 2>&1 || { echo "::error::no build succeeded"; exit 1; }
-          cd dist
-          TAG="v${ZOO_VERSION}"
-          FILES=$(ls ZooRemote-*)
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release download "$TAG" -p SHA256SUMS -O old.sums || touch old.sums
-            { grep -v -F -f <(printf '%s\n' $FILES) old.sums || true; sha256sum $FILES; } | sort -k2 > SHA256SUMS
-            gh release upload "$TAG" $FILES SHA256SUMS --clobber
-            gh release view "$TAG" --json body -q .body > notes.md
-            printf '\n- Added %s: built from commit %s by workflow run %s.\n' "$(echo $FILES | sed 's/ /, /g')" "$GITHUB_SHA" "$RUN_URL" >> notes.md
-            gh release edit "$TAG" --notes-file notes.md
+          $exe = Get-ChildItem dist -Filter "ZooRemote-*-windows-x86_64.exe" | Select-Object -First 1
+          $v = (Get-Item $exe.FullName).VersionInfo
+          "File properties: product '$($v.ProductName)', company '$($v.CompanyName)', version '$($v.ProductVersion)'"
+          if ($v.ProductName -ne 'Zoo Remote') { throw "product name is '$($v.ProductName)'" }
+          $want = $env:ZOO_VERSION.Split('-')[0]
+          if (-not $v.ProductVersion.StartsWith($want)) { throw "product version '$($v.ProductVersion)', expected $want" }
+          "Runner public address: $((Invoke-RestMethod -TimeoutSec 5 https://api.ipify.org) 2>$null)"
+          Start-Process $exe.FullName
+          Start-Sleep -Seconds 60
+          $p = Get-Process | Where-Object { $_.ProcessName -match 'Zoo ?Remote|rustdesk' }
+          $p | Format-Table ProcessName, Id, StartTime -AutoSize | Out-String | Write-Output
+          if (-not $p) { throw "Zoo Remote is not running 60 s after start" }
+          $found = Get-ChildItem -Recurse -Filter librustdesk.dll -Path $env:LOCALAPPDATA, $env:TEMP -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $found) { throw "unpacked librustdesk.dll not found" }
+          "unpacked to $($found.DirectoryName)"
+          if (-not (Select-String -Path $found.FullName -Pattern "$env:ZOO_VERSION (RustDesk" -SimpleMatch -Quiet)) { throw "display version $env:ZOO_VERSION not found in librustdesk.dll" }
+          "librustdesk.dll carries display version '$env:ZOO_VERSION (RustDesk ...)'"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $bmp.Save("shots/windows-home.png")
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: launch-windows-screenshot
+          path: shots/
+          if-no-files-found: ignore
+
+  launch-macos:
+    name: launch macos ${{ matrix.job.arch }}
+    if: ${{ needs.config.outputs.macos == 'true' }}
+    needs: [config, build-macos]
+    runs-on: ${{ matrix.job.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.config.outputs.macos_matrix) }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: zoo
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: zoo-remote-macos-${{ matrix.job.arch }}-sealed
+          path: ./sealed
+      - name: Unseal and check the checksum
+        env:
+          ZOO_ARTIFACT_KEY: ${{ secrets.ZOO_ARTIFACT_KEY }}
+        run: bash zoo/build/unseal.sh sealed dist
+      - name: Install from the disk image, start, and check it keeps running
+        run: |
+          sw_vers
+          dmg=$(ls dist/ZooRemote-*-macos-${{ matrix.job.arch }}.dmg)
+          mnt=$(hdiutil attach -nobrowse -readonly "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}')
+          cp -R "$mnt/Zoo Remote.app" /Applications/
+          hdiutil detach "$mnt"
+          APP="/Applications/Zoo Remote.app"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          echo "bundle id: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
+          short=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
+          echo "CFBundleShortVersionString: $short"
+          [ "$short" = "${ZOO_VERSION%%-*}" ] || { echo "::error::bundle version $short, expected ${ZOO_VERSION%%-*}"; exit 1; }
+          if grep -a -r -q -F "${ZOO_VERSION} (RustDesk" "$APP/Contents"; then
+            echo "the app carries display version '${ZOO_VERSION} (RustDesk ...)'"
           else
-            sha256sum $FILES > SHA256SUMS
-            {
-              echo "**Zoo Remote ${ZOO_VERSION}: unsigned test build for the V1 attended-support pilot.** Not for general use yet."
-              echo
-              echo "- Server: \`${SERVER}\` (public key \`${KEY}\`)"
-              echo "- Attended support only: every session needs a click on **Accept** on the computer being supported; either side can disconnect at any time. Permanent passwords, installation as a service and unattended access are disabled in this build."
-              echo "- **Windows:** \`ZooRemote-${ZOO_VERSION}-windows-x86_64.exe\` runs without installation. It is not code-signed, so SmartScreen warns first: choose *More info* > *Run anyway*."
-              echo "- **macOS:** \`...-macos-aarch64.dmg\` (Apple silicon) or \`...-macos-x86_64.dmg\` (Intel; also runs on Apple silicon through Rosetta 2). Drag Zoo Remote to Applications. It is not notarized: open it once, then *System Settings > Privacy & Security > Open Anyway*. To be supported, allow Screen Recording and Accessibility when Zoo Remote asks."
-              echo "- Check downloads against \`SHA256SUMS\`. Source code: this tag. Zoo Remote is a fork of [RustDesk](https://github.com/rustdesk/rustdesk) 1.5.3, licensed under the GNU AGPL-3.0 like RustDesk."
-              echo "- Built from commit ${GITHUB_SHA} by workflow run ${RUN_URL}."
-            } > notes.md
-            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
-              --title "Zoo Remote ${ZOO_VERSION} (test build)" --notes-file notes.md $FILES SHA256SUMS
+            echo "::error::display version ${ZOO_VERSION} not found in the app"; exit 1
           fi
-          cat SHA256SUMS
+          # Gatekeeper's verdict for a downloaded copy (expected: rejected, because it is not notarized)
+          spctl --assess --type execute -vv "$APP" 2>&1 || true
+          echo "Runner public address: $(curl -s --max-time 5 https://api.ipify.org || echo unknown)"
+          open "$APP"
+          sleep 60
+          pgrep -fl "Zoo Remote" || { echo "::error::Zoo Remote is not running 60 s after start"; exit 1; }
+          mkdir -p shots; screencapture -x shots/macos-${{ matrix.job.arch }}-home.png || true
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: launch-macos-${{ matrix.job.arch }}-screenshot
+          path: shots/
+          if-no-files-found: ignore

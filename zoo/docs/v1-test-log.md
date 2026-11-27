@@ -10,7 +10,7 @@ row.
 | # | Check | From | Result | Evidence |
 |---|---|---|---|---|
 | S1 | Containers up, only 21115/tcp, 21116/tcp+udp, 21117/tcp published | Zoo VPS | PASS 2026-11-26 | `zr-server status`; `ss -ltnup` |
-| S2 | hbbs and hbbr share one key pair; private key `600`, never printed | Zoo VPS | PASS 2026-11-26 | both logs `Key: OTLZe3sD…+9Y=`; derived public key = `.pub` |
+| S2 | hbbs and hbbr share one key pair; private key `600`, never printed | Zoo VPS | PASS 2026-11-26 | both logs show the same key (that key was rotated on 2026-11-27); derived public key = `.pub` |
 | S3 | `verify.py`: UDP registration, key accepted, wrong key → LICENSE_MISMATCH, NAT test, relay pairing, relay wrong key dropped | Zoo VPS (to its public address) | PASS 6/6 2026-11-26 | `zr-server verify` |
 | S4 | The same six checks from another network | GitHub runner 172.208.109.38 | PASS 6/6 2026-11-26 | [run 45869144553](https://github.com/Zoo-Bangladesh/zoo-remote/actions/runs/45869144553) |
 | S5 | Key volume in nightly backups | Zoo VPS | PASS 2026-11-26 | `volume:zoo-remote-server-data` resolved by `zoo-backup` |

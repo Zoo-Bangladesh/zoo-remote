@@ -1159,7 +1159,8 @@ pub fn main_get_license() -> String {
 }
 
 pub fn main_get_version() -> String {
-    get_version()
+    // Zoo Remote: show its own release version (the protocol version stays RustDesk's).
+    crate::zoo_remote::display_version()
 }
 
 pub fn main_get_fav() -> Vec<String> {

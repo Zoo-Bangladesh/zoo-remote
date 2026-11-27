@@ -34,7 +34,10 @@ Both servers run with `-k _`, so only clients with this public key are served. h
 connection request with a wrong key with `LICENSE_MISMATCH`, and hbbr drops a relay request with
 a wrong key. (Without `-k`, hbbr 1.1.16 would relay for anyone.)
 
-Production public key: `OTLZe3sDrJzlWyCIaA1KrX9a2inOmymr7IxFMDYG+9Y=`
+The public key is not printed in this repository, in workflow logs or by `zr-server` (which shows
+a fingerprint). Only Zoo Remote's own builds carry it, so other RustDesk clients cannot use the
+server. The release workflow reads it from the repository secret `ZOO_REMOTE_KEY`. The key used
+until 2026-11-27 was published here, so it was rotated (see "Rotate the key").
 
 **Back the volume up.** If the key pair is lost, the server gets a new one, and every client built
 with the old public key stops working until it is rebuilt and redistributed. On the Zoo VPS the
@@ -43,11 +46,11 @@ volume is in Zoo Backup's nightly run (`volume:zoo-remote-server-data` in
 
 ## The client's server and key
 
-Clients get the server host and public key at build time from `zoo/build/<environment>.env`:
+Clients get the server host from `zoo/build/<environment>.env` and the public key from the
+repository secret `ZOO_REMOTE_KEY`, both at build time:
 
-```ini
-ZOO_REMOTE_SERVER=remote.zoobd.com
-ZOO_REMOTE_KEY=OTLZe3sDrJzlWyCIaA1KrX9a2inOmymr7IxFMDYG+9Y=
+```bash
+./zr-server key | gh secret set ZOO_REMOTE_KEY -R Zoo-Bangladesh/zoo-remote   # never echo it
 ```
 
 The build workflow passes them to `src/zoo_remote.rs` (`ZOO_REMOTE_SERVER`, `ZOO_REMOTE_KEY`). They
@@ -62,9 +65,9 @@ git clone https://github.com/Zoo-Bangladesh/zoo-remote /opt/zoo-remote   # or gi
 cd /opt/zoo-remote/zoo/server
 ./zr-server up        # pulls the pinned image, starts hbbs, waits for its key pair, starts hbbr,
                       # and checks that both report the same public key
-./zr-server key       # prints the public key for zoo/build/<environment>.env
+./zr-server key       # prints the public key (pipe it into gh secret set, as above)
 ./zr-server verify    # protocol checks (below), from this host
-./zr-server status    # containers, ports, public key
+./zr-server status    # containers, ports, key fingerprint
 ./zr-server logs
 ```
 
@@ -73,6 +76,13 @@ cd /opt/zoo-remote/zoo/server
 **Rollback / stop:** `./zr-server down` removes the containers and keeps the key volume, and
 `./zr-server up` brings the same server back with the same key. To change the pinned version, edit
 the image line in `compose.yaml` and run `up`. To go back, restore the previous line and run `up`.
+
+**Rotate the key** (for example if it leaked): `./zr-server rotate-key production --yes` archives
+the key pair in `/var/lib/zoo-remote/key-archive/<time>/` (root only), lets hbbs create a new one,
+and restarts both servers. Then set the secret again (above), rebuild and redistribute the clients:
+every client built with the old key stops working at once. To undo it:
+`./zr-server restore-key production /var/lib/zoo-remote/key-archive/<time>`. The nightly Zoo Backup
+also holds every key pair the volume had.
 
 **Staging:** use a separate host. Create `zoo/server/staging.env` with `ZR_HOST=<staging host>`, run
 `./zr-server up staging` there, then put that host and its key in `zoo/build/staging.env` and add
@@ -84,7 +94,7 @@ the image line in `compose.yaml` and run `up`. To go back, restore the previous 
 runs, using only the Python standard library:
 
 ```
-python3 zoo/server/verify.py remote.zoobd.com OTLZe3sDrJzlWyCIaA1KrX9a2inOmymr7IxFMDYG+9Y=
+./zr-server verify      # = python3 zoo/server/verify.py remote.zoobd.com <public key>
 ok   21116/udp ID server        RegisterPeerResponse received over UDP
 ok   21116/tcp right key        unknown ID with the right key -> ID_NOT_EXIST
 ok   21116/tcp wrong key        unknown ID with a wrong key -> LICENSE_MISMATCH

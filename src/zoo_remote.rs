@@ -5,9 +5,10 @@
 //! RustDesk's key. Zoo Remote compiles its configuration in instead and ignores `custom.txt`, so the
 //! server and the attended-support policy below cannot be swapped by a file next to the app.
 //!
-//! Server and public key are set at build time (`ZOO_REMOTE_SERVER`, `ZOO_REMOTE_KEY`; see
-//! `zoo/build/<environment>.env`), so staging and production builds can use separate servers.
-//! Without them the build targets the production server.
+//! Server, server key and version are set at build time (`ZOO_REMOTE_SERVER`, `ZOO_REMOTE_KEY`,
+//! `ZOO_REMOTE_VERSION`). The key is not in the repository: release builds get it from the
+//! GitHub secret `ZOO_REMOTE_KEY` (see zoo/docs/client.md). A build without it cannot connect,
+//! because the server refuses clients without its key.
 
 use serde_json::{json, Map, Value};
 
@@ -20,11 +21,26 @@ pub const SERVER: &str = match option_env!("ZOO_REMOTE_SERVER") {
     _ => "remote.zoobd.com",
 };
 
-/// The server's public key (`zoo/server/zr-server key`). The server refuses clients without it.
+/// The server's public key (`zoo/server/zr-server key`). The server refuses clients without it,
+/// and it is kept out of the repository so that only Zoo Remote's own builds can use the server.
 pub const KEY: &str = match option_env!("ZOO_REMOTE_KEY") {
-    Some(s) if !s.is_empty() => s,
-    _ => "OTLZe3sDrJzlWyCIaA1KrX9a2inOmymr7IxFMDYG+9Y=",
+    Some(s) => s,
+    None => "",
 };
+
+/// Zoo Remote's own release version, shown in the app. The RustDesk version (`crate::VERSION`) is
+/// unchanged, because peers compare it to decide which protocol features to use.
+pub const VERSION: &str = match option_env!("ZOO_REMOTE_VERSION") {
+    Some(s) if !s.is_empty() => s,
+    _ => "0.0.0-dev",
+};
+
+/// The version shown in About: "1.0.0 (RustDesk 1.5.3)" (built as one string by build.rs).
+pub const DISPLAY_VERSION: &str = env!("ZOO_REMOTE_DISPLAY_VERSION");
+
+pub fn display_version() -> String {
+    DISPLAY_VERSION.to_owned()
+}
 
 /// Settings that are fixed in this build (RustDesk "override settings": the app reads these before
 /// anything a user, the command line or a remote peer sets, and the UI shows them as locked).
@@ -98,5 +114,7 @@ mod tests {
         assert_eq!(o["verification-method"], "use-temporary-password");
         assert_eq!(o["allow-logon-screen-password"], "N");
         assert_eq!(c["disable-installation"], "Y");
+        assert!(display_version().starts_with(VERSION));
+        assert!(display_version().ends_with(&format!("(RustDesk {})", crate::VERSION)));
     }
 }
