@@ -19,11 +19,11 @@ Server OSS, also AGPL-3.0, run from its official image.
 
 ## Corresponding source for distributed builds
 
-Zoo Remote is an internal product: since V1 (2026-11-27) its installers go only to Zoo Bangladesh
-team members, through the protected download page `https://remote.zoobd.com/download/` (Zoo IAM
-sign-in, verified @zoobd.com accounts). Copies made for an organization's own staff are generally not
-"conveying" under the GPL family, but team members can include contractors, so Zoo Remote meets the
-AGPL's terms for every recipient anyway:
+Zoo Remote is an internal product: since V1 (2026-11-27) its installers go only to members of Zoo
+IAM organizations (Zoo Bangladesh and its client organizations), through the protected download page
+`https://remote.zoobd.com/download/` (Zoo IAM sign-in). Members of client organizations belong to
+other legal entities, so giving them a copy is "conveying" under the AGPL. Zoo Remote meets the
+AGPL's terms for every recipient:
 
 1. **Every distributed binary is built by `.github/workflows/zoo-build.yml` from a commit in this
    public repository**, and that commit gets the tag `v<version>` (`zoo/download/zr-release` refuses

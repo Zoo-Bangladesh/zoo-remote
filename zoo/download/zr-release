@@ -9,6 +9,9 @@
 #   zr-release restore <version>           serve a withdrawn release again
 #   zr-release page                        rewrite the download pages
 #   zr-release check                       access checks from this host (no sign-in)
+#   zr-release sync-orgs                   allow every enabled Zoo IAM organization (read-only Zoo IAM
+#                                          query; restarts the proxy only when the list changed;
+#                                          systemd timer zoo-remote-orgs every 10 minutes)
 #
 # Files: served releases in /srv/zoo-remote/download/<version>/ (readable only by root and the
 # proxy's user), withdrawn ones in /srv/zoo-remote/withdrawn/. Secrets in /etc/zoo-remote/ (root
@@ -44,9 +47,32 @@ env_file() {
   fi
 }
 
+ORGS_ENV=$ETC/allowed-orgs.env
+NOBODY_GROUP=zoo-remote-no-organization   # never empty: an empty allowed-group list would admit everyone
+sync_orgs() { # -> 0 changed, 1 unchanged; dies (keeping the old list) if Zoo IAM cannot be read
+  local list
+  list=$(bash -c 'source /opt/zoo-iam/scripts/lib/admin-api.sh && kc_login >/dev/null &&
+    api GET "/zoo/organizations?briefRepresentation=true&max=1000" && [ "$KC_STATUS" = 200 ] &&
+    python3 -I -c "import json,sys,re; a=sorted(o[\"alias\"] for o in json.load(open(sys.argv[1])) if o.get(\"enabled\")); assert all(re.fullmatch(r\"[A-Za-z0-9._-]+\", x) for x in a); print(\",\".join(a))" "$KC_OUT"') \
+    || die "could not read the organizations from Zoo IAM; the allowed list is unchanged"
+  [ -n "$list" ] || list=$NOBODY_GROUP
+  local new="OAUTH2_PROXY_ALLOWED_GROUPS=$list"
+  if [ -f "$ORGS_ENV" ] && [ "$(cat "$ORGS_ENV")" = "$new" ]; then return 1; fi
+  ( umask 077; printf '%s\n' "$new" > "$ORGS_ENV.tmp" && mv "$ORGS_ENV.tmp" "$ORGS_ENV" )
+  echo "zr-release: allowed organizations: ${list//,/, }"
+  return 0
+}
+
 case "$CMD" in
+  sync-orgs)
+    if sync_orgs; then
+      if [ -n "$(dc ps -q download 2>/dev/null)" ]; then dc up -d >/dev/null 2>&1 && echo "zr-release: proxy restarted with the new list"; fi
+    else echo "zr-release: organizations unchanged"; fi
+    ;;
   up)
     env_file; perms; [ -f "$SERVED/index.html" ] || page
+    sync_orgs || true
+    grep -q '^OAUTH2_PROXY_ALLOWED_GROUPS=..*' "$ORGS_ENV" || die "$ORGS_ENV has no allowed organizations"
     dc up -d
     for _ in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:8280/ping 2>/dev/null && break; sleep 1; done
     curl -fsS -o /dev/null http://127.0.0.1:8280/ping || die "proxy not answering on 127.0.0.1:8280; see: zr-release logs"

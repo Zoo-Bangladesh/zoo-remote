@@ -1,0 +1,7 @@
+[Unit]
+Description=Zoo Remote downloads: allow every Zoo IAM organization (zr-release sync-orgs)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/zoo-remote/zoo/download/zr-release sync-orgs

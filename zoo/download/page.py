@@ -73,7 +73,7 @@ def page(title, body):
 <body>
 <main class="wrap">
 {body}
-<footer>Zoo Remote is for Zoo Bangladesh team members. It is a modified version of
+<footer>Zoo Remote downloads are for members of Zoo IAM organizations. It is a modified version of
 <a href="https://github.com/rustdesk/rustdesk">RustDesk</a> and, like RustDesk, licensed under the
 GNU AGPL-3.0. <a href="/oauth2/sign_out?rd=https%3A%2F%2Fremote.zoobd.com%2F">Sign out</a></footer>
 </main>

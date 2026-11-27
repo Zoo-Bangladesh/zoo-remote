@@ -34,7 +34,8 @@ on GitHub: the server takes a finished run into the protected download channel (
 
 ## Protected download channel
 
-`https://remote.zoobd.com/download/` serves the installers to **verified @zoobd.com Zoo IDs** only:
+`https://remote.zoobd.com/download/` serves the installers to **members of any Zoo IAM
+organization** (Keycloak organizations; verified email required) only:
 oauth2-proxy (`zoo/download/compose.yaml`, container `zoo-remote-download` on 127.0.0.1:8280, Zoo IAM
 client `zoo-remote`) signs people in and serves the files; nginx (Launch Kit site `zoo-remote`,
 `sites/zoo-remote/download.nginx`) passes `/download/` and `/oauth2/` to it. On the server, as root:
@@ -46,11 +47,18 @@ cd /opt/zoo-remote/zoo/download
 ./zr-release check                 # signed-out requests must be sent to Zoo IAM sign-in
 ./zr-release withdraw 1.0.0        # a faulty release: no longer served or listed, at once (files kept)
 ./zr-release restore 1.0.0         # serve it again
+./zr-release sync-orgs            # allow every enabled organization (timer zoo-remote-orgs, every 10 minutes)
 ./zr-release up | down | status | logs
 ```
 
 Releases live in `/srv/zoo-remote/download/<version>/` (root and the proxy's user only). Secrets in
-`/etc/zoo-remote/` (root only): `artifact-key`, `iam-client-secret`, `download.env`. The public page
+`/etc/zoo-remote/` (root only): `artifact-key`, `iam-client-secret`, `download.env`,
+`allowed-orgs.env`. The proxy reads Keycloak's `organization` claim (scope `organization:*`, optional on
+client `zoo-remote`) and admits a member of any listed organization. `sync-orgs` lists every enabled
+organization read-only from Zoo IAM; it never writes an empty list (that would admit everyone) and
+keeps the old list if Zoo IAM cannot be read. With the timer installed
+(`zoo/download/systemd/zoo-remote-orgs.{service,timer}` in `/etc/systemd/system`), a new
+organization is allowed within 10 minutes. The public page
 at `https://remote.zoobd.com/` is unaffected by all of these.
 
 ## Signing status

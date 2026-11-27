@@ -1,8 +1,7 @@
 # Zoo Remote
 
-Zoo Bangladesh's internal remote support app for Windows and macOS. Installers are for Zoo
-Bangladesh team members (download at https://remote.zoobd.com/download/ after signing in with a
-verified @zoobd.com Zoo ID). The source code is public here under the GNU AGPL-3.0, as RustDesk's
+Zoo Bangladesh's internal remote support app for Windows and macOS. Installers are for members of
+Zoo IAM organizations (download at https://remote.zoobd.com/download/ after signing in with Zoo IAM). The source code is public here under the GNU AGPL-3.0, as RustDesk's
 licence requires.
 
 Zoo Remote V1 is an **attended-support** app. The person who needs help opens Zoo Remote, chooses
