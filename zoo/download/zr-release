@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Zoo Remote protected download channel (https://remote.zoobd.com/download/). Run as root.
+#
+#   zr-release up | down | status | logs   the sign-in proxy (oauth2-proxy, compose.yaml)
+#   zr-release pull <run-id> <version>     take a zoo-build run's sealed installers: unseal, check
+#                                          checksums, tag v<version> at the run's commit, publish
+#   zr-release list                        published and withdrawn releases
+#   zr-release withdraw <version>          stop serving a release at once (files kept, root only)
+#   zr-release restore <version>           serve a withdrawn release again
+#   zr-release page                        rewrite the download pages
+#   zr-release check                       access checks from this host (no sign-in)
+#
+# Files: served releases in /srv/zoo-remote/download/<version>/ (readable only by root and the
+# proxy's user), withdrawn ones in /srv/zoo-remote/withdrawn/. Secrets in /etc/zoo-remote/ (root
+# only): artifact-key (unseals builds), iam-client-secret, download.env. Nothing here prints them.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=Zoo-Bangladesh/zoo-remote
+WORKFLOW="Zoo Remote build (Windows, macOS)"
+SERVED=/srv/zoo-remote/download
+WITHDRAWN=/srv/zoo-remote/withdrawn
+ETC=/etc/zoo-remote
+PROXY_GID=65532                       # oauth2-proxy image user
+VERSION_RE='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
+CMD=${1:-status}
+umask 027
+
+die() { echo "zr-release: $*" >&2; exit 1; }
+dc() { docker compose -f "$HERE/compose.yaml" "$@"; }
+perms() {
+  install -d -m 750 -o root -g "$PROXY_GID" /srv/zoo-remote "$SERVED"
+  install -d -m 700 -o root -g root "$WITHDRAWN"
+  chown -R root:"$PROXY_GID" "$SERVED"
+  find "$SERVED" -type d -exec chmod 750 {} + ; find "$SERVED" -type f -exec chmod 640 {} +
+}
+page() { python3 -I "$HERE/page.py" "$SERVED"; perms; }
+env_file() {
+  [ -s "$ETC/iam-client-secret" ] || die "$ETC/iam-client-secret missing (zoo-iam scripts/client-apply.sh config/clients/zoo-remote.json --secret-out ...)"
+  if [ ! -s "$ETC/download.env" ]; then
+    ( umask 077
+      printf 'OAUTH2_PROXY_CLIENT_SECRET=%s\nOAUTH2_PROXY_COOKIE_SECRET=%s\n' \
+        "$(cat "$ETC/iam-client-secret")" "$(head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_')" > "$ETC/download.env" )
+    echo "zr-release: wrote $ETC/download.env (root only)"
+  fi
+}
+
+case "$CMD" in
+  up)
+    env_file; perms; [ -f "$SERVED/index.html" ] || page
+    dc up -d
+    for _ in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:8280/ping 2>/dev/null && break; sleep 1; done
+    curl -fsS -o /dev/null http://127.0.0.1:8280/ping || die "proxy not answering on 127.0.0.1:8280; see: zr-release logs"
+    echo "zr-release: proxy up on 127.0.0.1:8280"
+    ;;
+  down) dc down ;;
+  status) dc ps; "$0" list ;;
+  logs) dc logs --tail 60 ;;
+  pull)
+    run=${2:?usage: zr-release pull <run-id> <version>}; ver=${3:?usage: zr-release pull <run-id> <version>}
+    [[ "$ver" =~ $VERSION_RE ]] || die "bad version $ver"
+    [ ! -e "$SERVED/$ver" ] || die "$ver is already published (withdraw it first to replace it)"
+    [ -s "$ETC/artifact-key" ] || die "$ETC/artifact-key missing"
+    info=$(gh run view "$run" -R "$REPO" --json workflowName,status,conclusion,headSha,headBranch,jobs)
+    python3 -I - "$info" "$WORKFLOW" <<'PY' || exit 1
+import json, sys
+r = json.loads(sys.argv[1]); bad = []
+if r['workflowName'] != sys.argv[2]: bad.append(f"workflow is {r['workflowName']!r}")
+if r['status'] != 'completed': bad.append(f"run is {r['status']}")
+if r['headBranch'] != 'zoo-remote': bad.append(f"branch is {r['headBranch']}")
+for j in r['jobs']:
+    if j['name'].startswith(('windows', 'macos', 'launch')) and j['conclusion'] != 'success':
+        bad.append(f"job {j['name']!r}: {j['conclusion']}")
+if bad: print('zr-release: refusing this run: ' + '; '.join(bad), file=sys.stderr); sys.exit(1)
+print('zr-release: run ok: ' + ', '.join(f"{j['name']}={j['conclusion']}" for j in r['jobs']))
+PY
+    sha=$(python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])["headSha"])' "$info")
+    tmp=$(mktemp -d /var/lib/zoo-remote/tmp.XXXXXX 2>/dev/null || { install -d -m 700 /var/lib/zoo-remote; mktemp -d /var/lib/zoo-remote/tmp.XXXXXX; })
+    chmod 700 "$tmp"; trap 'rm -rf "$tmp"' EXIT
+    gh run download "$run" -R "$REPO" -p 'zoo-remote-*-sealed' -D "$tmp/sealed" >/dev/null
+    mkdir -p "$tmp/all"; find "$tmp/sealed" -name '*.tar.enc' -exec mv {} "$tmp/all/" \;
+    ZOO_ARTIFACT_KEY=$(cat "$ETC/artifact-key") bash "$HERE/../build/unseal.sh" "$tmp/all" "$tmp/files"
+    ( cd "$tmp/files"
+      for f in ZooRemote-*; do case $f in *.sha256) ;; "ZooRemote-$ver-"*) ;; *) die "unexpected file $f for $ver" ;; esac; done
+      cat ZooRemote-*.sha256 | sort -k2 > SHA256SUMS; rm -f ZooRemote-*.sha256 )
+    # The tag ties the binaries to their public source (AGPL-3.0 section 6).
+    if tagsha=$(gh api "repos/$REPO/git/ref/tags/v$ver" -q .object.sha 2>/dev/null); then
+      [ "$tagsha" = "$sha" ] || die "tag v$ver points at $tagsha, not at the run's commit $sha"
+    else
+      gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/v$ver" -f sha="$sha" >/dev/null
+      echo "zr-release: tagged v$ver at $sha"
+    fi
+    python3 -I - "$tmp/files/release.json" "$ver" "$sha" "$run" <<'PY'
+import json, sys, datetime
+json.dump({'version': sys.argv[2], 'tag': 'v' + sys.argv[2], 'commit': sys.argv[3],
+           'run': f'https://github.com/Zoo-Bangladesh/zoo-remote/actions/runs/{sys.argv[4]}',
+           'published': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},
+          open(sys.argv[1], 'w'), indent=1)
+PY
+    perms; mkdir "$SERVED/.$ver.new"; cp -p "$tmp/files/"* "$SERVED/.$ver.new/"
+    mv "$SERVED/.$ver.new" "$SERVED/$ver"
+    page
+    echo "zr-release: published $ver:"; sed 's/^/  /' "$SERVED/$ver/SHA256SUMS"
+    ;;
+  list)
+    echo "published:"; for d in "$SERVED"/*/; do [ -f "$d/release.json" ] && echo "  $(basename "$d")"; done
+    echo "withdrawn:"; for d in "$WITHDRAWN"/*/; do [ -d "$d" ] && echo "  $(basename "$d")"; done
+    ;;
+  withdraw)
+    ver=${2:?usage: zr-release withdraw <version>}; [[ "$ver" =~ $VERSION_RE ]] || die "bad version"
+    [ -d "$SERVED/$ver" ] || die "$ver is not published"
+    perms; dest="$WITHDRAWN/$ver-$(date -u +%Y%m%dT%H%M%SZ)"
+    mv "$SERVED/$ver" "$dest"; chmod -R go-rwx "$dest"; page
+    echo "zr-release: withdrew $ver (kept in $dest); the download pages no longer list it"
+    ;;
+  restore)
+    ver=${2:?usage: zr-release restore <version>}; [[ "$ver" =~ $VERSION_RE ]] || die "bad version"
+    [ ! -e "$SERVED/$ver" ] || die "$ver is already published"
+    src=$(ls -d "$WITHDRAWN/$ver"-* 2>/dev/null | sort | tail -1); [ -n "$src" ] || die "no withdrawn copy of $ver"
+    mv "$src" "$SERVED/$ver"; page; echo "zr-release: restored $ver"
+    ;;
+  page) page; echo "zr-release: pages written" ;;
+  check)
+    base=https://remote.zoobd.com
+    code() { curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$@"; }
+    echo "signed out, /download/:            $(code "$base/download/")"
+    for d in "$SERVED"/*/; do
+      [ -f "$d/SHA256SUMS" ] || continue
+      while read -r _ f; do echo "signed out, /download/$(basename "$d")/$f: $(code "$base/download/$(basename "$d")/$f" | cut -c1-90)"; done < "$d/SHA256SUMS"
+    done
+    echo "forged cookie, /download/:         $(code -H 'Cookie: __Host-zoo-remote=forged' "$base/download/" | cut -c1-90)"
+    echo "public stylesheet:                 $(code "$base/zr-download.css")"
+    echo "public landing page:               $(code "$base/")"
+    ;;
+  *) sed -n '2,17p' "$0"; exit 2 ;;
+esac

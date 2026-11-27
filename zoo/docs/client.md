@@ -2,20 +2,29 @@
 
 ## Build
 
-Builds run on GitHub-hosted runners: this repository is public, so they cost nothing. Start
+Builds run on GitHub-hosted runners (free, because the source repository is public). Start
 **Actions → Zoo Remote build (Windows, macOS) → Run workflow** with these inputs:
 
-- **environment:** which `zoo/build/<environment>.env` (server host + public key) is compiled in.
-- **version:** used in file names and the pre-release tag `v<version>` (for example `1.0.0-pilot.1`).
-- **publish:** create a GitHub pre-release with the files and `SHA256SUMS`. If `v<version>` already
-  exists, the files are added to it (checksums merged, and a note names the commit and run). Files
-  are published even if another platform failed.
+- **environment:** which `zoo/build/<environment>.env` (server host) is compiled in.
+- **version:** the Zoo Remote version: file names, the version in the app's About page
+  (`1.0.0 (RustDesk 1.5.3)`) and in the Windows/macOS file properties.
 - **windows / macos_intel / macos_arm64:** which platforms to build (all by default).
 - **macos_arm64_runner:** GitHub sometimes has no Apple silicon runner free ("job was not acquired
   … capacity constraints"). Retry later, or choose `macos-14` / `macos-latest`.
 
+Repository secrets (Settings → Secrets → Actions), never printed by the workflow:
+
+| Secret | What | Where it comes from |
+|---|---|---|
+| `ZOO_REMOTE_KEY` | the server key compiled into the client | `zoo/server/zr-server key \| gh secret set ZOO_REMOTE_KEY -R Zoo-Bangladesh/zoo-remote` |
+| `ZOO_ARTIFACT_KEY` | encrypts the uploaded installers | `/etc/zoo-remote/artifact-key` on the server (root only) |
+
 The workflow (`.github/workflows/zoo-build.yml`) generates the Flutter↔Rust bridge, analyzes the
-changed Dart files, then builds in parallel:
+changed Dart files, builds in parallel, **seals** each installer (`zoo/build/seal.sh`: AES-256 with
+the installer's SHA-256 inside), and uploads only the sealed file, because any signed-in GitHub user
+can download a public repository's artifacts. Launch jobs then unseal the uploaded files on fresh
+runners, check the checksums, install, start Zoo Remote and check its version. Nothing is published
+on GitHub: the server takes a finished run into the protected download channel (below).
 
 | Output | Runner | Toolchain (as upstream 1.5.3) |
 |---|---|---|
@@ -23,8 +32,26 @@ changed Dart files, then builds in parallel:
 | `ZooRemote-<version>-macos-x86_64.dmg` (Intel, macOS 10.14+) | macos-15-intel | Rust 1.81, Flutter 3.24.5 |
 | `ZooRemote-<version>-macos-aarch64.dmg` (Apple silicon, macOS 12.3+) | macos-15 | Rust 1.81, Flutter 3.44.9 |
 
-The first run compiles the vcpkg libraries (FFmpeg and others) and takes longest. Later runs reuse
-the GitHub Actions cache.
+## Protected download channel
+
+`https://remote.zoobd.com/download/` serves the installers to **verified @zoobd.com Zoo IDs** only:
+oauth2-proxy (`zoo/download/compose.yaml`, container `zoo-remote-download` on 127.0.0.1:8280, Zoo IAM
+client `zoo-remote`) signs people in and serves the files; nginx (Launch Kit site `zoo-remote`,
+`sites/zoo-remote/download.nginx`) passes `/download/` and `/oauth2/` to it. On the server, as root:
+
+```bash
+cd /opt/zoo-remote/zoo/download
+./zr-release pull <run-id> 1.0.0   # a finished, fully green zoo-build run: unseal, check checksums,
+                                   # tag v1.0.0 at the run's commit (the public source), publish, write the page
+./zr-release check                 # signed-out requests must be sent to Zoo IAM sign-in
+./zr-release withdraw 1.0.0        # a faulty release: no longer served or listed, at once (files kept)
+./zr-release restore 1.0.0         # serve it again
+./zr-release up | down | status | logs
+```
+
+Releases live in `/srv/zoo-remote/download/<version>/` (root and the proxy's user only). Secrets in
+`/etc/zoo-remote/` (root only): `artifact-key`, `iam-client-secret`, `download.env`. The public page
+at `https://remote.zoobd.com/` is unaffected by all of these.
 
 ## Signing status
 
@@ -39,7 +66,8 @@ These are **test builds without a code-signing certificate**:
 
 ## Install and use
 
-- **Windows:** download `ZooRemote-…-windows-x86_64.exe` and run it; there is nothing to install.
+- **Windows:** download `ZooRemote-…-windows-x86_64.exe` from https://remote.zoobd.com/download/
+  and run it; there is nothing to install.
 - **macOS:** open the `.dmg`, drag **Zoo Remote** to Applications, open it, and approve it as above.
 
 **Get Support:** read your Device ID to the helper (or press *Copy*). When their request arrives,

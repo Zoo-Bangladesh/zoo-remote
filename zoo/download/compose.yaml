@@ -1,0 +1,52 @@
+# Zoo Remote protected download channel: oauth2-proxy signs people in with Zoo IAM (client
+# zoo-remote) and serves the installers itself, to verified @zoobd.com accounts only.
+# nginx (Launch Kit site zoo-remote, sites/zoo-remote/download.nginx) passes /download/ and
+# /oauth2/ to it on 127.0.0.1:8280. Manage it with ./zr-release up|down|status|logs.
+name: zoo-remote-download
+services:
+  download:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+    container_name: zoo-remote-download
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8280:4180"
+    env_file:
+      - /etc/zoo-remote/download.env        # OAUTH2_PROXY_CLIENT_SECRET + OAUTH2_PROXY_COOKIE_SECRET (root only)
+    command:
+      - --http-address=0.0.0.0:4180
+      - --reverse-proxy=true
+      # Only the host reaches the published port (127.0.0.1); it arrives through the Docker bridge.
+      - --trusted-proxy-ip=172.16.0.0/12
+      - --trusted-proxy-ip=192.168.0.0/16
+      - --provider=oidc
+      - --provider-display-name=Zoo IAM
+      - --oidc-issuer-url=https://iam.zoobd.com/realms/zoo
+      - --client-id=zoo-remote
+      - --code-challenge-method=S256
+      - --scope=openid email profile
+      - --redirect-url=https://remote.zoobd.com/oauth2/callback
+      - --whitelist-domain=remote.zoobd.com
+      # Approved team members: a verified email address at zoobd.com (oauth2-proxy refuses
+      # unverified addresses unless told otherwise).
+      - --email-domain=zoobd.com
+      - --skip-provider-button=true
+      - --cookie-name=__Host-zoo-remote
+      - --cookie-secure=true
+      - --cookie-samesite=lax
+      - --cookie-expire=8h
+      - --upstream=file:///srv/download/#/download/
+      - --custom-templates-dir=/templates
+      - --banner=-
+      - --footer=-
+      - --silence-ping-logging=true
+      - --show-debug-on-error=false
+    volumes:
+      - /srv/zoo-remote/download:/srv/download:ro
+      - ./templates:/templates:ro
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 96m
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}
