@@ -42,7 +42,7 @@ on:
         description: "Runner for the Apple silicon build (any arm64 macOS image)"
         type: choice
         default: macos-15
-        options: [macos-15, macos-14, macos-latest]
+        options: [macos-15, macos-latest]
 
 permissions:
   contents: read
