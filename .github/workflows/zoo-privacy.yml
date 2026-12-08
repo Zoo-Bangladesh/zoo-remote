@@ -1,0 +1,21 @@
+# ZOO-IDENTITY-PCS-001 privacy checks (section 4): the download pages and the sign-in proxy carry
+# no identity or contact data. Standard library only; synthetic data.
+name: Zoo Remote privacy checks
+on:
+  push:
+    branches: [zoo-remote]
+    paths: ["zoo/download/**", ".github/workflows/zoo-privacy.yml"]
+  pull_request:
+    paths: ["zoo/download/**", ".github/workflows/zoo-privacy.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: zoo
+      - run: python3 -I zoo/download/test_privacy.py
