@@ -45,6 +45,11 @@ services:
       - --banner=-
       - --footer=-
       - --silence-ping-logging=true
+      # ZOO-IDENTITY-PCS-001: no email address in the logs. Auth logging (which writes the signed-in
+      # email and session) is off; request lines leave out the user name. Refused sign-ins still show
+      # as 403 on /oauth2/callback.
+      - --auth-logging=false
+      - "--request-logging-format={{.Client}} - {{.RequestID}} [{{.Timestamp}}] {{.Host}} {{.RequestMethod}} {{.Upstream}} {{.RequestURI}} {{.Protocol}} {{.UserAgent}} {{.StatusCode}} {{.ResponseSize}} {{.RequestDuration}}"
       - --show-debug-on-error=false
     volumes:
       - /srv/zoo-remote/download:/srv/download:ro

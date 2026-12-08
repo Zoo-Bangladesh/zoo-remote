@@ -238,3 +238,14 @@ Before changing any UI color, icon, or logo asset in this repo, read the VPS-loc
 - `/opt/zoo-brand/brand-tokens.json` — the same data, machine-readable
 
 Preserve this app's existing palette as documented there — do not introduce a new primary color or redesign the icon/logo without checking it first. If this app's registry entry is marked `Draft`, `Blocked`, `Unconfirmed`, or carries an open flag, do not resolve it unilaterally: flag it to the owner before changing any asset or color.
+
+## Zoo identity and privacy release checks (ZOO-IDENTITY-PCS-001)
+
+Standard: `Zoo-Bangladesh/zoo-platform` `standards/IDENTITY-PCS.md`. Zoo Remote's audit: [zoo/docs/identity-pcs.md](zoo/docs/identity-pcs.md). Before every release:
+
+1. Identity fields come from Zoo IAM and the Org Hub only, and the app has no local identity or contact editor.
+2. The card allowlist (display name, avatar, organization, designation, PCS-permitted location) is enforced server-side, and `python3 -I zoo/download/test_privacy.py` passes.
+3. Contact-data exceptions are documented with their purpose and role gate (zoo/docs/identity-pcs.md).
+4. Location comes only through PCS, with no own store (Zoo Remote: none), and the PCS state tests pass once the app shows location.
+5. The mobile and desktop clients use the same API contract.
+6. No data loss: the server key pair and the device registrations (volume `zoo-remote-server-data`) are preserved, with a verified backup before any migration.
