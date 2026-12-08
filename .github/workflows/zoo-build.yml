@@ -42,7 +42,7 @@ on:
         description: "Runner for the Apple silicon build (any arm64 macOS image)"
         type: choice
         default: macos-15
-        options: [macos-15, macos-14, macos-latest]
+        options: [macos-15, macos-latest]
 
 permissions:
   contents: read
@@ -476,10 +476,17 @@ jobs:
           short=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
           echo "CFBundleShortVersionString: $short"
           [ "$short" = "${ZOO_VERSION%%-*}" ] || { echo "::error::bundle version $short, expected ${ZOO_VERSION%%-*}"; exit 1; }
-          if grep -a -r -q -F "${ZOO_VERSION} (RustDesk" "$APP/Contents"; then
-            echo "the app carries display version '${ZOO_VERSION} (RustDesk ...)'"
+          # The display version is a compile-time string in the Rust library (build.rs).
+          lib=$(find "$APP/Contents" -name 'librustdesk.dylib' -o -name 'liblibrustdesk.dylib' | head -1)
+          echo "Rust library: ${lib:-not found}"
+          [ -n "$lib" ] || { echo "::error::librustdesk.dylib not found in the app"; find "$APP/Contents" -name '*.dylib' | head -40; exit 1; }
+          file "$lib"; ls -l "$lib"
+          if LC_ALL=C grep -a -q -F "${ZOO_VERSION} (RustDesk" "$lib"; then
+            echo "the Rust library carries display version '${ZOO_VERSION} (RustDesk ...)'"
           else
-            echo "::error::display version ${ZOO_VERSION} not found in the app"; exit 1
+            echo "::error::display version ${ZOO_VERSION} not found in $lib"
+            echo "version-like strings in it:"; LC_ALL=C strings -a "$lib" | grep -E '\(RustDesk [0-9]|^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' | sort -u | head -20
+            exit 1
           fi
           # Gatekeeper's verdict for a downloaded copy (expected: rejected, because it is not notarized)
           spctl --assess --type execute -vv "$APP" 2>&1 || true

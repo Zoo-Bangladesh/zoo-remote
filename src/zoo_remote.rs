@@ -38,6 +38,13 @@ pub const VERSION: &str = match option_env!("ZOO_REMOTE_VERSION") {
 /// The version shown in About: "1.0.0 (RustDesk 1.5.3)" (built as one string by build.rs).
 pub const DISPLAY_VERSION: &str = env!("ZOO_REMOTE_DISPLAY_VERSION");
 
+/// The same string kept whole in the binary's read-only data. On x86_64 the compiler may build a
+/// short constant from immediate stores, so the text would not appear as one piece; the release
+/// launch checks (and anyone inspecting a binary) look for it. `#[used]` keeps it through LTO and
+/// dead stripping.
+#[used]
+static DISPLAY_VERSION_MARK: &str = DISPLAY_VERSION;
+
 pub fn display_version() -> String {
     DISPLAY_VERSION.to_owned()
 }
