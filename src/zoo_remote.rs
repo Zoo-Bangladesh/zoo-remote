@@ -1,4 +1,4 @@
-//! Zoo Remote V1: the build's own configuration, applied in every process (UI, --server, --cm,
+//! Zoo Remote: the build's own configuration, applied in every process (UI, --server, --cm,
 //! --service) by `crate::common::load_custom_client()`.
 //!
 //! It uses RustDesk's custom-client settings, which upstream reads from a `custom.txt` signed with
@@ -18,7 +18,15 @@ pub const APP_NAME: &str = "Zoo Remote";
 /// ID/relay server host (both run there: hbbs on 21115/21116, hbbr on 21117).
 pub const SERVER: &str = match option_env!("ZOO_REMOTE_SERVER") {
     Some(s) if !s.is_empty() => s,
-    _ => "remote.zoobd.com",
+    _ => "core-01.infra.zooever.com",
+};
+
+/// Zoo Remote's account API (Zoo IAM sign-in, device list, address book, audit; `zoo/api`).
+/// Empty until that service is deployed: the account features are then left out of the build,
+/// so the app never shows a sign-in that cannot work.
+pub const API: &str = match option_env!("ZOO_REMOTE_API") {
+    Some(s) => s,
+    None => "",
 };
 
 /// The server's public key (`zoo/server/zr-server key`). The server refuses clients without it,
@@ -57,7 +65,7 @@ fn override_settings() -> Map<String, Value> {
         ("custom-rendezvous-server", SERVER),
         ("relay-server", SERVER),
         ("key", KEY),
-        // Attended support only (V1): every session is accepted by a click on this computer.
+        // Attended support only: every session is accepted by a click on this computer.
         // In "click" mode the host never checks a password (src/server/connection.rs), so
         // permanent passwords, recent-session shortcuts and logon-screen passwords cannot open a
         // session without that click.
@@ -81,28 +89,32 @@ fn override_settings() -> Map<String, Value> {
         ("allow-logon-screen-password", "N"),
         ("allow-deep-link-password", "N"),
         ("allow-deep-link-server-settings", "N"),
-        ("hide-security-settings", "Y"),
         ("hide-server-settings", "Y"),
         ("hide-websocket-settings", "Y"),
     ];
-    fixed
+    let mut map: Map<String, Value> = fixed
         .into_iter()
         .map(|(k, v)| (k.to_owned(), Value::String(v.to_owned())))
-        .collect()
+        .collect();
+    if !API.is_empty() {
+        map.insert("api-server".to_owned(), Value::String(API.to_owned()));
+    }
+    map
 }
 
 /// The configuration in the format of RustDesk's custom-client file. Top-level keys other than
 /// app-name / default-settings / override-settings become "hard" settings.
 pub fn config() -> Value {
-    json!({
+    let mut config = json!({
         "app-name": APP_NAME,
         "override-settings": Value::Object(override_settings()),
-        // No installation (so no background service that would start without the user), no
-        // account login and no address book: V1 is attended support between two open apps.
-        "disable-installation": "Y",
-        "disable-account": "Y",
-        "disable-ab": "Y",
-    })
+    });
+    // Without the account API there is nothing to sign in to and no shared address book.
+    if API.is_empty() {
+        config["disable-account"] = json!("Y");
+        config["disable-ab"] = json!("Y");
+    }
+    config
 }
 
 #[cfg(test)]
@@ -120,7 +132,9 @@ mod tests {
         assert_eq!(o["approve-mode"], "click");
         assert_eq!(o["verification-method"], "use-temporary-password");
         assert_eq!(o["allow-logon-screen-password"], "N");
-        assert_eq!(c["disable-installation"], "Y");
+        // Installation (tray, startup, background service) is allowed; accepting stays a click.
+        assert!(c.get("disable-installation").is_none());
+        assert_eq!(c.get("disable-account").is_some(), API.is_empty());
         assert!(display_version().starts_with(VERSION));
         assert!(display_version().ends_with(&format!("(RustDesk {})", crate::VERSION)));
     }
