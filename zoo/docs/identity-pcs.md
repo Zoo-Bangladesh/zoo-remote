@@ -22,3 +22,13 @@ Identity sync and PCS state tests do not apply yet: the app has no IAM identity 
 ## Release checks (section 5)
 
 See AGENTS.md, "Zoo identity and privacy release checks".
+
+## Account API (`zoo/api`, written 2026-12-12, not deployed)
+
+The audit above describes the released app, which has no Zoo IAM sign-in. If `zoo/api` is deployed
+and a build sets `ZOO_REMOTE_API`, the service stores: Zoo IAM subject, user name, display name,
+email and organization; device ID, device key, computer name, operating system and computer user
+name; session and file-transfer history (peer ID and name, IP address, times, file names); and the
+address book. Members see only their own devices and sessions; organization administrators see
+their organization's. Audit records are not pruned yet, so set a retention period, and repeat the
+release checks above, before deploying.

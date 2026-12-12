@@ -1,0 +1,22 @@
+name: zoo-remote-api
+
+services:
+  api:
+    build: .
+    image: zoo-remote-api:local
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:8300:8300"
+    volumes:
+      - zoo-remote-api-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  zoo-remote-api-data:
